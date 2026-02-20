@@ -1,0 +1,393 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block breadcrumb %}Real-time patient risk overview{% endblock %}
+
+{% block content %}
+
+<!-- ── Summary Cards ──────────────────────────────────────────────────────── -->
+<div class="row g-4 mb-4">
+
+  <div class="col-6 col-xl-3">
+    <div class="stat-card stat-card--blue">
+      <div class="stat-icon"><i class="bi bi-people-fill"></i></div>
+      <div class="stat-body">
+        <div class="stat-value" id="sc-total">{{ stats.total_patients }}</div>
+        <div class="stat-label">Total Patients</div>
+        <div class="stat-sub"><i class="bi bi-arrow-up-right"></i> Across all wards</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-6 col-xl-3">
+    <div class="stat-card stat-card--red">
+      <div class="stat-icon"><i class="bi bi-exclamation-triangle-fill"></i></div>
+      <div class="stat-body">
+        <div class="stat-value" id="sc-high">{{ stats.high_risk }}</div>
+        <div class="stat-label">High Risk</div>
+        <div class="stat-sub"><i class="bi bi-arrow-up-right"></i> Score ≥ 70</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-6 col-xl-3">
+    <div class="stat-card stat-card--yellow">
+      <div class="stat-icon"><i class="bi bi-activity"></i></div>
+      <div class="stat-body">
+        <div class="stat-value" id="sc-moderate">{{ stats.moderate_risk }}</div>
+        <div class="stat-label">Moderate Risk</div>
+        <div class="stat-sub"><i class="bi bi-dash"></i> Score 40–69</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-6 col-xl-3">
+    <div class="stat-card stat-card--purple">
+      <div class="stat-icon"><i class="bi bi-bell-fill"></i></div>
+      <div class="stat-body">
+        <div class="stat-value" id="sc-alerts">{{ stats.active_alerts }}</div>
+        <div class="stat-label">Active Alerts</div>
+        <div class="stat-sub"><i class="bi bi-arrow-right"></i>
+          <a href="/alerts" class="text-white text-decoration-none">View all</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Chart Row ─────────────────────────────────────────────────────────── -->
+<div class="row g-4 mb-4">
+
+  <!-- 30-Day Risk Trend -->
+  <div class="col-12 col-xl-8">
+    <div class="card-glass h-100">
+      <div class="card-glass-header d-flex justify-content-between align-items-center">
+        <div>
+          <h5 class="mb-0">30-Day Population Risk Trend</h5>
+          <small class="text-muted">Daily high-risk patient count over last 30 days</small>
+        </div>
+        <div class="d-flex gap-2">
+          <span class="legend-dot legend-dot--red"></span><small class="me-2">High</small>
+          <span class="legend-dot legend-dot--yellow"></span><small class="me-2">Moderate</small>
+          <span class="legend-dot legend-dot--green"></span><small>Low</small>
+        </div>
+      </div>
+      <div class="card-glass-body" style="height:280px">
+        <canvas id="trendChart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Risk Distribution Donut -->
+  <div class="col-12 col-xl-4">
+    <div class="card-glass h-100">
+      <div class="card-glass-header">
+        <h5 class="mb-0">Risk Distribution</h5>
+        <small class="text-muted">Current patient population breakdown</small>
+      </div>
+      <div class="card-glass-body d-flex flex-column align-items-center justify-content-center"
+           style="height:280px">
+        <canvas id="distChart" style="max-height:220px"></canvas>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Bottom Row ────────────────────────────────────────────────────────── -->
+<div class="row g-4">
+
+  <!-- High-Risk Patients Table -->
+  <div class="col-12 col-xl-7">
+    <div class="card-glass">
+      <div class="card-glass-header d-flex justify-content-between align-items-center">
+        <div>
+          <h5 class="mb-0">High-Risk Patients</h5>
+          <small class="text-muted">Top patients requiring immediate attention</small>
+        </div>
+        <a href="/patients?risk=HIGH" class="btn btn-sm btn-outline-primary">View All</a>
+      </div>
+      <div class="card-glass-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover mb-0 align-middle" id="high-risk-table">
+            <thead class="table-head-custom">
+              <tr>
+                <th>Patient</th>
+                <th>Conditions</th>
+                <th>Risk Score</th>
+                <th>Provider</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="high-risk-tbody">
+              <tr><td colspan="5" class="text-center py-4">
+                <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+                Loading...
+              </td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active Alerts Panel -->
+  <div class="col-12 col-xl-5">
+    <div class="card-glass">
+      <div class="card-glass-header d-flex justify-content-between align-items-center">
+        <div>
+          <h5 class="mb-0">Active Alerts</h5>
+          <small class="text-muted">Unacknowledged high-risk notifications</small>
+        </div>
+        <a href="/alerts" class="btn btn-sm btn-outline-danger">Alert Centre</a>
+      </div>
+      <div class="card-glass-body" style="max-height:340px; overflow-y:auto" id="alert-panel">
+        <div class="text-center py-4">
+          <div class="spinner-border spinner-border-sm text-danger" role="status"></div>
+          Loading alerts...
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Alert Message Modal ───────────────────────────────────────────────── -->
+<div class="modal fade" id="msgModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content modal-glass">
+      <div class="modal-header border-0">
+        <h5 class="modal-title">
+          <i class="bi bi-send-fill text-primary me-2"></i>Send Provider Alert
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert-patient-info mb-3" id="modal-patient-info"></div>
+        <label class="form-label fw-600">Message to Provider</label>
+        <textarea class="form-control" id="modal-msg-text" rows="5"
+                  placeholder="Type your message to the provider..."></textarea>
+      </div>
+      <div class="modal-footer border-0">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary" id="modal-send-btn"
+                onclick="sendProviderMessage()">
+          <i class="bi bi-send me-1"></i>Send Alert
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+/* Dashboard-specific JS — data loaded via fetch from API */
+document.addEventListener("DOMContentLoaded", () => {
+  loadTrendChart();
+  loadDistChart();
+  loadHighRiskTable();
+  loadAlertPanel();
+});
+
+/* ── 30-Day Trend Chart ───────────────────────────────────────────────────── */
+async function loadTrendChart() {
+  const data = await fetchJSON("/api/trends");
+  const labels = data.map(d => {
+    const dt = new Date(d.date);
+    return dt.toLocaleDateString("en-US", { month:"short", day:"numeric" });
+  });
+
+  new Chart(document.getElementById("trendChart"), {
+    type: "line",
+    data: {
+      labels,
+      datasets: [
+        {
+          label: "High Risk",
+          data: data.map(d => d.high),
+          borderColor: "#dc3545", backgroundColor: "rgba(220,53,69,.12)",
+          tension: .4, fill: true, pointRadius: 3,
+        },
+        {
+          label: "Moderate",
+          data: data.map(d => d.moderate),
+          borderColor: "#ffc107", backgroundColor: "rgba(255,193,7,.08)",
+          tension: .4, fill: true, pointRadius: 3,
+        },
+        {
+          label: "Low Risk",
+          data: data.map(d => d.low),
+          borderColor: "#198754", backgroundColor: "rgba(25,135,84,.08)",
+          tension: .4, fill: true, pointRadius: 3,
+        },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: "rgba(255,255,255,.05)" }, ticks: { color: "#adb5bd", maxTicksLimit: 8 } },
+        y: { grid: { color: "rgba(255,255,255,.05)" }, ticks: { color: "#adb5bd" }, beginAtZero: true },
+      }
+    }
+  });
+}
+
+/* ── Donut Distribution Chart ─────────────────────────────────────────────── */
+async function loadDistChart() {
+  const stats = await fetchJSON("/api/stats");
+  new Chart(document.getElementById("distChart"), {
+    type: "doughnut",
+    data: {
+      labels: ["High Risk", "Moderate", "Low Risk"],
+      datasets: [{
+        data: [stats.high_risk, stats.moderate_risk, stats.low_risk],
+        backgroundColor: ["#dc3545", "#ffc107", "#198754"],
+        hoverOffset: 6, borderWidth: 0,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      cutout: "70%",
+      plugins: {
+        legend: {
+          position: "bottom",
+          labels: { color: "#adb5bd", padding: 16, font: { size: 12 } }
+        }
+      }
+    }
+  });
+}
+
+/* ── High-Risk Table ─────────────────────────────────────────────────────── */
+async function loadHighRiskTable() {
+  const patients = await fetchJSON("/api/patients?risk=HIGH");
+  const tbody = document.getElementById("high-risk-tbody");
+  if (!patients.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="text-center py-4 text-muted">
+      <i class="bi bi-check-circle-fill text-success fs-4 d-block mb-2"></i>
+      No high-risk patients at this time.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = patients.slice(0, 8).map(p => `
+    <tr>
+      <td>
+        <div class="fw-600">${p.name}</div>
+        <small class="text-muted">${p.id} · ${p.gender}${p.age} · ${p.ward}</small>
+      </td>
+      <td>
+        ${(p.conditions || []).slice(0,2).map(c =>
+          `<span class="badge-condition">${c}</span>`).join(" ") || '<span class="text-muted small">–</span>'}
+      </td>
+      <td>
+        <div class="risk-score-cell">
+          <span class="risk-score-num high">${p.risk_score}%</span>
+          <div class="risk-bar-mini"><div class="risk-bar-fill" style="width:${p.risk_score}%;background:#dc3545"></div></div>
+        </div>
+      </td>
+      <td><small>${p.provider.name}<br><span class="text-muted">${p.provider.specialty}</span></small></td>
+      <td>
+        <button class="btn btn-sm btn-outline-danger"
+                onclick="openMsgModal('${p.id}','${p.name}','${p.provider.name}','${p.provider.specialty}',${p.risk_score},'${(p.conditions||[]).join(", ")}')">
+          <i class="bi bi-send me-1"></i>Alert
+        </button>
+      </td>
+    </tr>
+  `).join("");
+}
+
+/* ── Alert Panel ─────────────────────────────────────────────────────────── */
+async function loadAlertPanel() {
+  const alerts = await fetchJSON("/api/alerts");
+  const panel  = document.getElementById("alert-panel");
+  updateBadges(alerts.length);
+  if (!alerts.length) {
+    panel.innerHTML = `<div class="text-center py-4 text-muted">
+      <i class="bi bi-check-circle-fill text-success fs-3 d-block mb-2"></i>
+      All clear — no active alerts.</div>`;
+    return;
+  }
+  panel.innerHTML = alerts.slice(0, 5).map(p => `
+    <div class="alert-mini-card mb-2">
+      <div class="d-flex justify-content-between align-items-start">
+        <div>
+          <div class="fw-600">${p.name} <span class="text-danger">(${p.risk_score}%)</span></div>
+          <div class="small text-muted">${p.ward} · ${p.provider.name}</div>
+          <div class="small mt-1">${(p.conditions||[]).slice(0,2).map(c =>
+            `<span class="badge-condition">${c}</span>`).join(" ")}</div>
+        </div>
+        <div class="d-flex flex-column gap-1">
+          <button class="btn btn-xs btn-danger" title="Send alert"
+                  onclick="openMsgModal('${p.id}','${p.name}','${p.provider.name}','${p.provider.specialty}',${p.risk_score},'${(p.conditions||[]).join(", ")}')">
+            <i class="bi bi-send"></i>
+          </button>
+          <button class="btn btn-xs btn-outline-secondary" title="Dismiss"
+                  onclick="dismissAlert('${p.id}', this)">
+            <i class="bi bi-x"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  `).join("");
+
+  if (alerts.length > 5) {
+    panel.innerHTML += `<div class="text-center">
+      <a href="/alerts" class="btn btn-sm btn-link text-primary">+${alerts.length-5} more alerts →</a>
+    </div>`;
+  }
+}
+
+/* ── Modal helpers ───────────────────────────────────────────────────────── */
+let _modalPatientId = null;
+function openMsgModal(id, name, provider, specialty, score, conditions) {
+  _modalPatientId = id;
+  document.getElementById("modal-patient-info").innerHTML = `
+    <div class="d-flex gap-3 align-items-center">
+      <div class="patient-avatar-lg">${name[0]}</div>
+      <div>
+        <div class="fw-700 fs-5">${name}</div>
+        <div class="text-muted small">${conditions || "Conditions not listed"}</div>
+        <span class="risk-badge risk-badge--high">HIGH RISK · ${score}%</span>
+      </div>
+    </div>
+    <hr class="my-2" />
+    <div class="text-muted small">
+      <i class="bi bi-person-badge me-1"></i><strong>Provider:</strong> ${provider} — ${specialty}
+    </div>
+  `;
+  document.getElementById("modal-msg-text").value =
+    `URGENT — Patient ${name} has a 30-day readmission risk score of ${score}%.\n\n`+
+    `Conditions: ${conditions || "See clinical notes."}\n\n`+
+    `Immediate clinical review is recommended. Please update the care plan accordingly.\n\n— MedRisk AI Alert System`;
+  new bootstrap.Modal(document.getElementById("msgModal")).show();
+}
+
+async function sendProviderMessage() {
+  const text = document.getElementById("modal-msg-text").value.trim();
+  if (!text) return showToast("Please enter a message.", "warning");
+  const btn = document.getElementById("modal-send-btn");
+  btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending...';
+  const res = await fetchJSON("/api/send-message", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patient_id: _modalPatientId, message: text }),
+  });
+  btn.disabled = false; btn.innerHTML = '<i class="bi bi-send me-1"></i>Send Alert';
+  bootstrap.Modal.getInstance(document.getElementById("msgModal")).hide();
+  showToast(res.message || "Alert sent!", "success");
+}
+
+async function dismissAlert(pid, el) {
+  const res = await fetchJSON(`/api/dismiss-alert/${pid}`, { method: "POST" });
+  if (res.success) {
+    el.closest(".alert-mini-card").remove();
+    updateBadges(res.active_alerts);
+    showToast("Alert dismissed.", "secondary");
+  }
+}
+</script>
+{% endblock %}

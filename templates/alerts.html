@@ -1,0 +1,335 @@
+{% extends "base.html" %}
+{% block title %}Alerts{% endblock %}
+{% block page_title %}Alert Centre{% endblock %}
+{% block breadcrumb %}High-risk alerts &amp; provider messaging{% endblock %}
+
+{% block content %}
+
+<!-- ── Header stats ───────────────────────────────────────────────────────── -->
+<div class="row g-4 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="stat-card stat-card--red">
+      <div class="stat-icon"><i class="bi bi-bell-fill"></i></div>
+      <div class="stat-body">
+        <div class="stat-value" id="active-count">{{ alert_count }}</div>
+        <div class="stat-label">Active Alerts</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card stat-card--blue">
+      <div class="stat-icon"><i class="bi bi-envelope-check-fill"></i></div>
+      <div class="stat-body">
+        <div class="stat-value" id="msg-count">0</div>
+        <div class="stat-label">Messages Sent</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card stat-card--green">
+      <div class="stat-icon"><i class="bi bi-check-circle-fill"></i></div>
+      <div class="stat-body">
+        <div class="stat-value" id="dismissed-count">0</div>
+        <div class="stat-label">Dismissed</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card stat-card--purple">
+      <div class="stat-icon"><i class="bi bi-people-fill"></i></div>
+      <div class="stat-body">
+        <div class="stat-value" id="providers-count">0</div>
+        <div class="stat-label">Providers Notified</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Tabs: Alerts / Message Log ─────────────────────────────────────────── -->
+<ul class="nav nav-pills mb-4" id="alertTabs">
+  <li class="nav-item">
+    <button class="nav-link active" id="tab-alerts" onclick="showTab('alerts')">
+      <i class="bi bi-bell me-1"></i>Active Alerts
+      <span class="badge bg-danger ms-1" id="tab-badge">{{ alert_count }}</span>
+    </button>
+  </li>
+  <li class="nav-item">
+    <button class="nav-link" id="tab-messages" onclick="showTab('messages')">
+      <i class="bi bi-envelope me-1"></i>Message Log
+    </button>
+  </li>
+</ul>
+
+<!-- ── Active Alerts Panel ────────────────────────────────────────────────── -->
+<div id="panel-alerts">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <p class="text-muted mb-0 small">
+      Patients with risk score ≥ 70 are automatically flagged. Click
+      <strong>Message Provider</strong> to send an alert.
+    </p>
+    <button class="btn btn-sm btn-outline-secondary" onclick="dismissAll()">
+      <i class="bi bi-check2-all me-1"></i>Dismiss All
+    </button>
+  </div>
+
+  <div id="alerts-container" class="row g-3">
+    <div class="col-12 text-center py-5">
+      <div class="spinner-border text-danger" role="status"></div>
+      <div class="mt-2 text-muted">Loading alerts…</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Message Log Panel ──────────────────────────────────────────────────── -->
+<div id="panel-messages" style="display:none">
+  <div class="card-glass">
+    <div class="card-glass-header">
+      <h5 class="mb-0">Provider Message Log</h5>
+      <small class="text-muted">All sent alert messages are recorded here</small>
+    </div>
+    <div class="card-glass-body p-0">
+      <div id="msg-log-container">
+        <div class="text-center py-5 text-muted">
+          <i class="bi bi-inbox fs-2 d-block mb-2"></i>No messages sent yet.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Message Modal ──────────────────────────────────────────────────────── -->
+<div class="modal fade" id="msgModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content modal-glass">
+      <div class="modal-header border-0">
+        <h5 class="modal-title">
+          <i class="bi bi-send-fill text-primary me-2"></i>Send Provider Alert
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert-patient-info mb-3" id="modal-patient-info"></div>
+        <label class="form-label fw-600">Message to Provider</label>
+        <textarea class="form-control" id="modal-msg-text" rows="7"></textarea>
+      </div>
+      <div class="modal-footer border-0">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary" id="modal-send-btn" onclick="sendProviderMessage()">
+          <i class="bi bi-send me-1"></i>Send Alert
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let _modalPatientId = null;
+let _dismissedCount = 0;
+let _alerts = [];
+
+document.addEventListener("DOMContentLoaded", async () => {
+  await loadAlerts();
+  await loadMessages();
+});
+
+/* ── Tab switch ───────────────────────────────────────────────────────────── */
+function showTab(tab) {
+  document.getElementById("panel-alerts").style.display   = tab === "alerts"   ? "" : "none";
+  document.getElementById("panel-messages").style.display = tab === "messages" ? "" : "none";
+  document.getElementById("tab-alerts").classList.toggle("active",   tab === "alerts");
+  document.getElementById("tab-messages").classList.toggle("active", tab === "messages");
+  if (tab === "messages") loadMessages();
+}
+
+/* ── Load alerts ─────────────────────────────────────────────────────────── */
+async function loadAlerts() {
+  _alerts = await fetchJSON("/api/alerts");
+  updateBadges(_alerts.length);
+  document.getElementById("active-count").textContent = _alerts.length;
+  document.getElementById("tab-badge").textContent    = _alerts.length;
+
+  const container = document.getElementById("alerts-container");
+  if (!_alerts.length) {
+    container.innerHTML = `
+      <div class="col-12 text-center py-5">
+        <i class="bi bi-check-circle-fill text-success" style="font-size:3rem"></i>
+        <h5 class="mt-3 text-success">All Clear!</h5>
+        <p class="text-muted">No active high-risk alerts at this time.</p>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = _alerts.map(p => `
+    <div class="col-12 col-md-6 col-xl-4" id="alert-card-${p.id}">
+      <div class="alert-card">
+        <!-- Header -->
+        <div class="alert-card-header">
+          <div class="d-flex align-items-center gap-2">
+            <div class="patient-avatar-md">${p.name[0]}</div>
+            <div>
+              <div class="fw-700">${p.name}</div>
+              <div class="small text-muted">${p.id} · ${p.gender}/${p.age}</div>
+            </div>
+          </div>
+          <span class="risk-badge risk-badge--high">${p.risk_score}%</span>
+        </div>
+
+        <!-- Body -->
+        <div class="alert-card-body">
+          <div class="info-row"><span><i class="bi bi-building me-1"></i>Ward</span><strong>${p.ward}</strong></div>
+          <div class="info-row"><span><i class="bi bi-person-badge me-1"></i>Provider</span>
+            <strong>${p.provider.name}</strong></div>
+          <div class="info-row"><span><i class="bi bi-hospital me-1"></i>Specialty</span>
+            <strong>${p.provider.specialty}</strong></div>
+          <div class="mt-2">
+            <div class="small text-muted mb-1">Detected Conditions</div>
+            ${(p.conditions||[]).map(c=>`<span class="badge-condition">${c}</span>`).join(" ") ||
+              '<span class="text-muted small">None detected</span>'}
+          </div>
+          <div class="mt-2">
+            <div class="small text-muted mb-1">Clinical Note</div>
+            <div class="clinical-note-box small">${p.clinical_note}</div>
+          </div>
+        </div>
+
+        <!-- Risk bar -->
+        <div class="alert-card-risk">
+          <div class="d-flex justify-content-between small mb-1">
+            <span class="text-muted">30-Day Readmission Risk</span>
+            <span class="text-danger fw-600">${p.risk_score}%</span>
+          </div>
+          <div class="risk-bar">
+            <div class="risk-bar-fill" style="width:${p.risk_score}%;background:#dc3545"></div>
+          </div>
+        </div>
+
+        <!-- Footer actions -->
+        <div class="alert-card-footer">
+          <button class="btn btn-danger btn-sm flex-fill"
+                  onclick="openMsgModal('${p.id}','${p.name}','${p.provider.name}','${p.provider.specialty}',${p.risk_score},'${(p.conditions||[]).join(", ")}')">
+            <i class="bi bi-send me-1"></i>Message Provider
+          </button>
+          <button class="btn btn-outline-secondary btn-sm" title="Dismiss alert"
+                  onclick="dismissAlert('${p.id}')">
+            <i class="bi bi-x-lg"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  `).join("");
+}
+
+/* ── Load message log ────────────────────────────────────────────────────── */
+async function loadMessages() {
+  const msgs = await fetchJSON("/api/messages");
+  document.getElementById("msg-count").textContent = msgs.length;
+
+  // Count unique providers
+  const providers = new Set(msgs.map(m => m.provider));
+  document.getElementById("providers-count").textContent = providers.size;
+
+  const container = document.getElementById("msg-log-container");
+  if (!msgs.length) {
+    container.innerHTML = `<div class="text-center py-5 text-muted">
+      <i class="bi bi-inbox fs-2 d-block mb-2"></i>No messages sent yet.</div>`;
+    return;
+  }
+  container.innerHTML = `<div class="table-responsive"><table class="table table-hover mb-0 align-middle">
+    <thead class="table-head-custom">
+      <tr><th>Patient</th><th>Provider</th><th>Risk</th><th>Message Preview</th><th>Sent At</th></tr>
+    </thead>
+    <tbody>
+      ${msgs.map(m => `
+        <tr>
+          <td><div class="fw-600">${m.patient_name}</div>
+              <small class="text-muted">${m.patient_id}</small></td>
+          <td><div>${m.provider}</div>
+              <small class="text-muted">${m.specialty}</small></td>
+          <td><span class="badge bg-danger">${m.risk_level} · ${m.risk_score}%</span></td>
+          <td><div class="small text-muted text-truncate" style="max-width:220px">${m.message}</div></td>
+          <td><small class="text-muted">${m.sent_at}</small></td>
+        </tr>`).join("")}
+    </tbody></table></div>`;
+}
+
+/* ── Dismiss helpers ─────────────────────────────────────────────────────── */
+async function dismissAlert(pid) {
+  const res = await fetchJSON(`/api/dismiss-alert/${pid}`, { method: "POST" });
+  if (res.success) {
+    document.getElementById(`alert-card-${pid}`)?.remove();
+    _dismissedCount++;
+    document.getElementById("dismissed-count").textContent = _dismissedCount;
+    document.getElementById("active-count").textContent    = res.active_alerts;
+    document.getElementById("tab-badge").textContent       = res.active_alerts;
+    updateBadges(res.active_alerts);
+    showToast("Alert dismissed.", "secondary");
+  }
+}
+
+async function dismissAll() {
+  for (const p of _alerts) {
+    await fetchJSON(`/api/dismiss-alert/${p.id}`, { method: "POST" });
+  }
+  _dismissedCount += _alerts.length;
+  document.getElementById("dismissed-count").textContent = _dismissedCount;
+  document.getElementById("active-count").textContent    = 0;
+  document.getElementById("tab-badge").textContent       = 0;
+  updateBadges(0);
+  document.getElementById("alerts-container").innerHTML = `
+    <div class="col-12 text-center py-5">
+      <i class="bi bi-check-circle-fill text-success" style="font-size:3rem"></i>
+      <h5 class="mt-3 text-success">All Alerts Dismissed</h5>
+    </div>`;
+  showToast("All alerts dismissed.", "success");
+}
+
+/* ── Message modal ───────────────────────────────────────────────────────── */
+function openMsgModal(id, name, provider, specialty, score, conditions) {
+  _modalPatientId = id;
+  document.getElementById("modal-patient-info").innerHTML = `
+    <div class="d-flex gap-3 align-items-center">
+      <div class="patient-avatar-lg">${name[0]}</div>
+      <div>
+        <div class="fw-700 fs-5">${name}</div>
+        <div class="text-muted small">${conditions}</div>
+        <span class="risk-badge risk-badge--high">HIGH RISK · ${score}%</span>
+      </div>
+    </div>
+    <hr class="my-2" />
+    <div class="text-muted small">
+      <i class="bi bi-person-badge me-1"></i>
+      <strong>Provider:</strong> ${provider} — ${specialty}
+    </div>`;
+  document.getElementById("modal-msg-text").value =
+    `URGENT — Patient ${name} has a 30-day readmission risk score of ${score}%.\n\n`+
+    `Conditions: ${conditions || "See clinical notes."}\n\n`+
+    `Immediate clinical review and care plan update are strongly recommended.\n\n— MedRisk AI Alert System`;
+  new bootstrap.Modal(document.getElementById("msgModal")).show();
+}
+
+async function sendProviderMessage() {
+  const text = document.getElementById("modal-msg-text").value.trim();
+  if (!text) return showToast("Please enter a message.", "warning");
+  const btn = document.getElementById("modal-send-btn");
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending…';
+  const res = await fetchJSON("/api/send-message", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patient_id: _modalPatientId, message: text }),
+  });
+  btn.disabled = false;
+  btn.innerHTML = '<i class="bi bi-send me-1"></i>Send Alert';
+  bootstrap.Modal.getInstance(document.getElementById("msgModal")).hide();
+  showToast(res.message || "Alert sent!", "success");
+  // Refresh message count
+  const msgs = await fetchJSON("/api/messages");
+  document.getElementById("msg-count").textContent = msgs.length;
+  const providers = new Set(msgs.map(m => m.provider));
+  document.getElementById("providers-count").textContent = providers.size;
+}
+</script>
+{% endblock %}

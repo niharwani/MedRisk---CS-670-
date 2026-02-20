@@ -1,0 +1,370 @@
+{% extends "base.html" %}
+{% block title %}Analyze{% endblock %}
+{% block page_title %}Clinical Note Analyser{% endblock %}
+{% block breadcrumb %}CRF NER · Risk Scoring · Live demo from Jupyter notebook logic{% endblock %}
+
+{% block content %}
+
+<div class="row g-4">
+
+  <!-- ── Left: Input panel ────────────────────────────────────────────────── -->
+  <div class="col-12 col-xl-5">
+    <div class="card-glass h-100">
+      <div class="card-glass-header">
+        <h5 class="mb-0"><i class="bi bi-cpu-fill text-primary me-2"></i>Clinical Note Input</h5>
+        <small class="text-muted">Paste or type a clinical note — the NLP pipeline from the
+          Jupyter notebook will extract entities and compute risk.</small>
+      </div>
+      <div class="card-glass-body">
+
+        <!-- Quick-fill examples -->
+        <div class="mb-3">
+          <div class="small text-muted mb-2 fw-600">Quick Examples:</div>
+          <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-xs btn-outline-danger" onclick="fillExample(0)">Lung Cancer</button>
+            <button class="btn btn-xs btn-outline-danger" onclick="fillExample(1)">Transplant + Rejection</button>
+            <button class="btn btn-xs btn-outline-warning" onclick="fillExample(2)">Heart Failure</button>
+            <button class="btn btn-xs btn-outline-warning" onclick="fillExample(3)">Sepsis</button>
+            <button class="btn btn-xs btn-outline-success" onclick="fillExample(4)">Routine Follow-up</button>
+            <button class="btn btn-xs btn-outline-success" onclick="fillExample(5)">Stable Diabetes</button>
+          </div>
+        </div>
+
+        <textarea class="form-control mb-3" id="note-input" rows="10"
+          placeholder="e.g. Patient with metastatic lung cancer on chemotherapy presenting with acute respiratory distress and declining performance status…"
+          style="font-size:.9rem; line-height:1.6"></textarea>
+
+        <!-- Character count -->
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <small class="text-muted" id="char-count">0 characters</small>
+          <button class="btn btn-link btn-sm text-muted p-0" onclick="clearInput()">Clear</button>
+        </div>
+
+        <button class="btn btn-primary w-100 py-2" id="analyze-btn" onclick="analyzeNote()">
+          <i class="bi bi-cpu me-2"></i>Run Analysis
+        </button>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Right: Results panel ─────────────────────────────────────────────── -->
+  <div class="col-12 col-xl-7">
+
+    <!-- Placeholder -->
+    <div id="result-placeholder" class="card-glass h-100 d-flex align-items-center justify-content-center">
+      <div class="text-center text-muted py-5">
+        <i class="bi bi-cpu-fill" style="font-size:4rem; opacity:.3"></i>
+        <h5 class="mt-3">Waiting for Input</h5>
+        <p>Enter a clinical note on the left and click <strong>Run Analysis</strong>.</p>
+      </div>
+    </div>
+
+    <!-- Results (hidden until analysis) -->
+    <div id="result-panel" style="display:none">
+
+      <!-- Risk Score Card -->
+      <div class="card-glass mb-4">
+        <div class="card-glass-body">
+          <div class="row align-items-center g-3">
+            <div class="col-auto">
+              <div class="risk-gauge-container">
+                <canvas id="gaugeChart" width="140" height="140"></canvas>
+                <div class="gauge-label" id="gauge-label">–</div>
+              </div>
+            </div>
+            <div class="col">
+              <div class="small text-muted mb-1">30-Day Readmission Risk</div>
+              <div class="risk-score-display" id="result-score">–</div>
+              <div class="risk-level-badge" id="result-level-badge">–</div>
+              <div class="mt-2">
+                <div class="risk-bar" style="height:10px">
+                  <div class="risk-bar-fill" id="result-bar" style="width:0%;height:10px;border-radius:6px;transition:width 1s ease"></div>
+                </div>
+              </div>
+            </div>
+            <div class="col-12 col-sm-auto text-sm-end">
+              <div class="small text-muted mb-1">Model Summary</div>
+              <div class="small" id="result-summary" style="max-width:260px;line-height:1.4"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Entities detected -->
+      <div class="row g-4 mb-4">
+        <div class="col-md-6">
+          <div class="card-glass">
+            <div class="card-glass-header">
+              <h6 class="mb-0"><i class="bi bi-virus text-danger me-2"></i>Conditions Detected</h6>
+              <small class="text-muted">Disease entities (CRF NER + med_dict)</small>
+            </div>
+            <div class="card-glass-body" id="result-conditions">
+              <span class="text-muted small">None</span>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="card-glass">
+            <div class="card-glass-header">
+              <h6 class="mb-0"><i class="bi bi-capsule text-primary me-2"></i>Recommended Treatments</h6>
+              <small class="text-muted">Treatment entities from knowledge base</small>
+            </div>
+            <div class="card-glass-body" id="result-treatments">
+              <span class="text-muted small">None</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Risk factor breakdown -->
+      <div class="card-glass mb-4">
+        <div class="card-glass-header">
+          <h6 class="mb-0"><i class="bi bi-bar-chart-fill text-warning me-2"></i>Risk Factor Analysis</h6>
+          <small class="text-muted">Keywords that contributed to the risk score</small>
+        </div>
+        <div class="card-glass-body" id="result-keywords">
+          <span class="text-muted small">–</span>
+        </div>
+      </div>
+
+      <!-- Clinical note with highlights -->
+      <div class="card-glass">
+        <div class="card-glass-header">
+          <h6 class="mb-0"><i class="bi bi-file-medical-fill text-success me-2"></i>Annotated Clinical Note</h6>
+          <small class="text-muted">Detected entities highlighted in text</small>
+        </div>
+        <div class="card-glass-body">
+          <div class="clinical-note-box" id="result-annotated-note">–</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Analysis History ──────────────────────────────────────────────────── -->
+<div class="card-glass mt-4" id="history-panel" style="display:none">
+  <div class="card-glass-header d-flex justify-content-between">
+    <div>
+      <h5 class="mb-0">Analysis History</h5>
+      <small class="text-muted">Previous analyses this session</small>
+    </div>
+    <button class="btn btn-sm btn-outline-secondary" onclick="clearHistory()">Clear</button>
+  </div>
+  <div class="card-glass-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover mb-0 align-middle small">
+        <thead class="table-head-custom">
+          <tr><th>#</th><th>Note Preview</th><th>Conditions</th><th>Risk</th><th>Level</th></tr>
+        </thead>
+        <tbody id="history-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const EXAMPLES = [
+  "Patient with metastatic lung cancer on chemotherapy presenting with acute respiratory distress and declining performance status.",
+  "29-year-old woman with primary pulmonary hypertension post bilateral lung transplantation admitted with CMV pneumonia and acute rejection requiring high-dose steroids and ICU care.",
+  "78F with acute heart failure exacerbation non-compliant with diuretics, presenting with bilateral leg oedema and orthopnoea.",
+  "Patient presenting with severe sepsis secondary to community-acquired pneumonia. On vasopressors. ICU admission required.",
+  "42F follow-up visit post breast cancer surgery. Currently on tamoxifen. Labs within normal limits. No acute concerns.",
+  "65M with type 2 diabetes on insulin, stable glucose control. Follow-up for routine monitoring of haemoglobin A1c and kidney function.",
+];
+
+let analysisHistory = [];
+let gaugeChart = null;
+
+const HIGH_RISK_KW = [
+  "cancer","sepsis","failure","non-compliant","noncompliant","recurrent","metastatic",
+  "acute","shock","icu","rejection","cmv","transplant","ecmo","vasopressor","inotrope",
+  "ventilator","thrombolysis","arrest","rhabdomyolysis","ards","tamponade","critical",
+  "emergency","bilateral","severe","exacerbation","deteriorating","unstable",
+];
+const MOD_KW = [
+  "chronic","hypertension","diabetes","copd","asthma","anemia","obesity","osteoporosis",
+  "arrhythmia","infection","pneumonia","dehydration","elevated","abnormal","irregular",
+];
+
+/* ── Input helpers ────────────────────────────────────────────────────────── */
+document.getElementById("note-input").addEventListener("input", function() {
+  document.getElementById("char-count").textContent = `${this.value.length} characters`;
+});
+
+function fillExample(idx) {
+  document.getElementById("note-input").value = EXAMPLES[idx];
+  document.getElementById("char-count").textContent = `${EXAMPLES[idx].length} characters`;
+}
+
+function clearInput() {
+  document.getElementById("note-input").value = "";
+  document.getElementById("char-count").textContent = "0 characters";
+}
+
+function clearHistory() {
+  analysisHistory = [];
+  document.getElementById("history-panel").style.display = "none";
+}
+
+/* ── Main analysis function ───────────────────────────────────────────────── */
+async function analyzeNote() {
+  const text = document.getElementById("note-input").value.trim();
+  if (!text) return showToast("Please enter a clinical note first.", "warning");
+
+  const btn = document.getElementById("analyze-btn");
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Analysing…';
+
+  const res = await fetchJSON("/api/analyze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+
+  btn.disabled = false;
+  btn.innerHTML = '<i class="bi bi-cpu me-2"></i>Run Analysis';
+
+  if (res.error) return showToast(res.error, "danger");
+
+  renderResults(res, text);
+  addHistory(text, res);
+}
+
+/* ── Render results ───────────────────────────────────────────────────────── */
+function renderResults(res, originalText) {
+  document.getElementById("result-placeholder").style.display = "none";
+  document.getElementById("result-panel").style.display = "";
+
+  const score = res.risk_score;
+  const level = res.risk_level;
+  const color = res.risk_color;
+  const lvlCls = level === "HIGH" ? "danger" : level === "MODERATE" ? "warning" : "success";
+
+  // Score display
+  document.getElementById("result-score").innerHTML =
+    `<span style="color:${color};font-size:3rem;font-weight:800">${score}<span style="font-size:1.5rem">%</span></span>`;
+  document.getElementById("result-level-badge").innerHTML =
+    `<span class="risk-badge risk-badge--${level.toLowerCase()}">${level} RISK</span>`;
+  document.getElementById("result-summary").textContent = res.summary;
+
+  // Animate bar
+  setTimeout(() => {
+    const bar = document.getElementById("result-bar");
+    bar.style.background = color;
+    bar.style.width = score + "%";
+  }, 100);
+
+  // Gauge chart
+  renderGauge(score, color);
+  document.getElementById("gauge-label").textContent = `${score}%`;
+
+  // Conditions
+  const condEl = document.getElementById("result-conditions");
+  condEl.innerHTML = (res.conditions||[]).length
+    ? (res.conditions||[]).map(c =>
+        `<span class="badge-condition badge-condition--lg d-block mb-2">
+          <i class="bi bi-virus me-1 text-danger"></i>${c}
+        </span>`).join("")
+    : '<span class="text-muted small"><i class="bi bi-info-circle me-1"></i>No specific conditions detected</span>';
+
+  // Treatments
+  const treatEl = document.getElementById("result-treatments");
+  treatEl.innerHTML = (res.treatments||[]).length
+    ? (res.treatments||[]).map(t =>
+        `<span class="badge-condition badge-condition--lg badge-condition--blue d-block mb-2">
+          <i class="bi bi-capsule me-1 text-primary"></i>${t}
+        </span>`).join("")
+    : '<span class="text-muted small"><i class="bi bi-info-circle me-1"></i>None recommended</span>';
+
+  // Keyword analysis
+  const tl = originalText.toLowerCase();
+  const highHits = HIGH_RISK_KW.filter(k => tl.includes(k));
+  const modHits  = MOD_KW.filter(k => tl.includes(k));
+  const kwEl = document.getElementById("result-keywords");
+  kwEl.innerHTML = "";
+  if (highHits.length) {
+    kwEl.innerHTML += `<div class="mb-2"><div class="small fw-600 text-danger mb-1">
+      <i class="bi bi-exclamation-triangle-fill me-1"></i>High-Risk Signals (+${highHits.length * 12} pts)</div>
+      ${highHits.map(k=>`<span class="badge bg-danger-subtle text-danger me-1 mb-1">${k}</span>`).join("")}</div>`;
+  }
+  if (modHits.length) {
+    kwEl.innerHTML += `<div class="mb-2"><div class="small fw-600 text-warning mb-1">
+      <i class="bi bi-activity me-1"></i>Moderate-Risk Signals (+${modHits.length * 5} pts)</div>
+      ${modHits.map(k=>`<span class="badge bg-warning-subtle text-warning me-1 mb-1">${k}</span>`).join("")}</div>`;
+  }
+  if (!highHits.length && !modHits.length) {
+    kwEl.innerHTML = '<span class="text-muted small">No major risk keywords detected.</span>';
+  }
+
+  // Annotated note
+  let annotated = originalText;
+  (res.conditions||[]).forEach(c => {
+    const re = new RegExp(c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), "gi");
+    annotated = annotated.replace(re, m =>
+      `<mark class="entity-disease" title="Disease detected">${m}</mark>`);
+  });
+  (res.treatments||[]).forEach(t => {
+    const re = new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), "gi");
+    annotated = annotated.replace(re, m =>
+      `<mark class="entity-treatment" title="Treatment detected">${m}</mark>`);
+  });
+  HIGH_RISK_KW.filter(k => tl.includes(k)).forEach(k => {
+    const re = new RegExp(`\\b${k}\\b`, "gi");
+    annotated = annotated.replace(re, m => {
+      if (m.includes('<mark')) return m;
+      return `<mark class="entity-highrisk" title="High-risk keyword">${m}</mark>`;
+    });
+  });
+  document.getElementById("result-annotated-note").innerHTML = annotated;
+
+  // Scroll to results
+  document.getElementById("result-panel").scrollIntoView({ behavior:"smooth", block:"start" });
+}
+
+/* ── Gauge chart ──────────────────────────────────────────────────────────── */
+function renderGauge(score, color) {
+  const ctx = document.getElementById("gaugeChart").getContext("2d");
+  if (gaugeChart) gaugeChart.destroy();
+  gaugeChart = new Chart(ctx, {
+    type: "doughnut",
+    data: {
+      datasets: [{
+        data: [score, 100 - score],
+        backgroundColor: [color, "rgba(255,255,255,.08)"],
+        borderWidth: 0,
+      }]
+    },
+    options: {
+      responsive: false,
+      cutout: "75%",
+      rotation: -90,
+      circumference: 180,
+      plugins: { tooltip: { enabled: false }, legend: { display: false } },
+    }
+  });
+}
+
+/* ── History ─────────────────────────────────────────────────────────────── */
+function addHistory(text, res) {
+  analysisHistory.unshift({ text, res });
+  document.getElementById("history-panel").style.display = "";
+  const tbody = document.getElementById("history-tbody");
+  const lvlCls = res.risk_level === "HIGH" ? "danger" : res.risk_level === "MODERATE" ? "warning" : "success";
+  tbody.innerHTML = analysisHistory.map((h, i) => `
+    <tr>
+      <td class="text-muted">${i+1}</td>
+      <td class="text-truncate" style="max-width:280px">${h.text.substring(0,80)}…</td>
+      <td>${(h.res.conditions||[]).slice(0,2).map(c=>
+        `<span class="badge-condition">${c}</span>`).join(" ") || '—'}</td>
+      <td><strong class="text-${lvlCls}">${h.res.risk_score}%</strong></td>
+      <td><span class="badge bg-${lvlCls}">${h.res.risk_level}</span></td>
+    </tr>`).join("");
+}
+</script>
+{% endblock %}

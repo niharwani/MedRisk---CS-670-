@@ -1,0 +1,347 @@
+{% extends "base.html" %}
+{% block title %}Patients{% endblock %}
+{% block page_title %}Patients{% endblock %}
+{% block breadcrumb %}All patients · risk levels &amp; clinical data{% endblock %}
+
+{% block content %}
+
+<!-- ── Toolbar ────────────────────────────────────────────────────────────── -->
+<div class="card-glass mb-4">
+  <div class="card-glass-body">
+    <div class="row g-3 align-items-center">
+
+      <!-- Search -->
+      <div class="col-12 col-md-5">
+        <div class="input-group">
+          <span class="input-group-text bg-transparent border-end-0">
+            <i class="bi bi-search text-muted"></i>
+          </span>
+          <input type="text" class="form-control border-start-0" id="search-input"
+                 placeholder="Search by name, ID or condition…" oninput="filterPatients()" />
+        </div>
+      </div>
+
+      <!-- Risk filter -->
+      <div class="col-12 col-md-4">
+        <div class="btn-group w-100" role="group">
+          <input type="radio" class="btn-check" name="riskFilter" id="rf-all"  value=""         checked onchange="filterPatients()" />
+          <label class="btn btn-outline-secondary" for="rf-all">All</label>
+
+          <input type="radio" class="btn-check" name="riskFilter" id="rf-high" value="HIGH"    onchange="filterPatients()" />
+          <label class="btn btn-outline-danger"    for="rf-high">High</label>
+
+          <input type="radio" class="btn-check" name="riskFilter" id="rf-mod"  value="MODERATE" onchange="filterPatients()" />
+          <label class="btn btn-outline-warning"   for="rf-mod">Moderate</label>
+
+          <input type="radio" class="btn-check" name="riskFilter" id="rf-low"  value="LOW"      onchange="filterPatients()" />
+          <label class="btn btn-outline-success"   for="rf-low">Low</label>
+        </div>
+      </div>
+
+      <!-- Count -->
+      <div class="col-12 col-md-3 text-md-end">
+        <span class="text-muted small">Showing <strong id="patient-count">–</strong> patients</span>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ── Patient Table ──────────────────────────────────────────────────────── -->
+<div class="card-glass">
+  <div class="card-glass-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover mb-0 align-middle" id="patient-table">
+        <thead class="table-head-custom">
+          <tr>
+            <th style="width:220px">Patient</th>
+            <th>Ward</th>
+            <th>Conditions</th>
+            <th>Treatments</th>
+            <th style="width:140px">30-Day Risk</th>
+            <th>Provider</th>
+            <th style="width:120px">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="patient-tbody">
+          <tr><td colspan="7" class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <div class="mt-2 text-muted">Loading patients…</div>
+          </td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ── Patient Detail Modal ───────────────────────────────────────────────── -->
+<div class="modal fade" id="patientModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content modal-glass">
+      <div class="modal-header border-0">
+        <h5 class="modal-title"><i class="bi bi-person-badge-fill text-primary me-2"></i>Patient Record</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="patient-modal-body">Loading…</div>
+      <div class="modal-footer border-0">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+        <button class="btn btn-danger" id="modal-alert-btn">
+          <i class="bi bi-send me-1"></i>Alert Provider
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Message Modal ──────────────────────────────────────────────────────── -->
+<div class="modal fade" id="msgModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content modal-glass">
+      <div class="modal-header border-0">
+        <h5 class="modal-title"><i class="bi bi-send-fill text-primary me-2"></i>Send Provider Alert</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert-patient-info mb-3" id="modal-patient-info"></div>
+        <label class="form-label fw-600">Message to Provider</label>
+        <textarea class="form-control" id="modal-msg-text" rows="6"></textarea>
+      </div>
+      <div class="modal-footer border-0">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary" id="modal-send-btn" onclick="sendProviderMessage()">
+          <i class="bi bi-send me-1"></i>Send Alert
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let ALL_PATIENTS = [];
+let _modalPatientId = null;
+
+document.addEventListener("DOMContentLoaded", async () => {
+  // Check URL params for pre-filtering
+  const url   = new URL(window.location.href);
+  const risk  = url.searchParams.get("risk");
+  if (risk) {
+    const radio = document.getElementById(
+      risk === "HIGH" ? "rf-high" : risk === "MODERATE" ? "rf-mod" : "rf-low");
+    if (radio) { radio.checked = true; }
+  }
+  ALL_PATIENTS = await fetchJSON("/api/patients");
+  renderPatients();
+});
+
+/* ── Filter logic ────────────────────────────────────────────────────────── */
+function filterPatients() { renderPatients(); }
+
+function renderPatients() {
+  const q    = document.getElementById("search-input").value.toLowerCase();
+  const risk = document.querySelector('input[name="riskFilter"]:checked').value;
+
+  let filtered = ALL_PATIENTS;
+  if (risk) filtered = filtered.filter(p => p.risk_level === risk);
+  if (q)    filtered = filtered.filter(p =>
+    p.name.toLowerCase().includes(q) ||
+    p.id.toLowerCase().includes(q) ||
+    (p.conditions || []).some(c => c.toLowerCase().includes(q))
+  );
+
+  document.getElementById("patient-count").textContent = filtered.length;
+  const tbody = document.getElementById("patient-tbody");
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="text-center py-5 text-muted">
+      <i class="bi bi-search fs-2 d-block mb-2"></i>No patients match your filter.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(p => {
+    const lvl  = p.risk_level;
+    const cls  = lvl === "HIGH" ? "danger" : lvl === "MODERATE" ? "warning" : "success";
+    const icon = lvl === "HIGH" ? "exclamation-triangle-fill" : lvl === "MODERATE" ? "activity" : "check-circle-fill";
+    return `
+    <tr>
+      <td>
+        <div class="d-flex align-items-center gap-2">
+          <div class="avatar avatar-sm" style="background:${p.risk_color}">${p.name[0]}</div>
+          <div>
+            <div class="fw-600 small">${p.name}</div>
+            <div class="text-muted" style="font-size:.72rem">${p.id} · ${p.gender}/${p.age} · Adm: ${p.admission_date}</div>
+          </div>
+        </div>
+      </td>
+      <td><span class="badge bg-secondary-subtle text-secondary-emphasis">${p.ward}</span></td>
+      <td>
+        ${(p.conditions||[]).slice(0,3).map(c=>`<span class="badge-condition">${c}</span>`).join(" ") ||
+          '<span class="text-muted small">None detected</span>'}
+      </td>
+      <td>
+        <div class="small text-muted" style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+          ${(p.treatments||[]).slice(0,2).join(", ") || '—'}
+        </div>
+      </td>
+      <td>
+        <div class="d-flex align-items-center gap-2">
+          <i class="bi bi-${icon} text-${cls}"></i>
+          <div>
+            <div class="fw-700 text-${cls}">${p.risk_score}%</div>
+            <div class="risk-bar-mini"><div class="risk-bar-fill"
+              style="width:${p.risk_score}%;background:${p.risk_color}"></div></div>
+            <div style="font-size:.65rem" class="text-muted">${lvl} RISK</div>
+          </div>
+        </div>
+      </td>
+      <td>
+        <small>${p.provider.name}<br>
+          <span class="text-muted">${p.provider.specialty}</span></small>
+      </td>
+      <td>
+        <button class="btn btn-xs btn-outline-primary me-1" title="View details"
+                onclick="viewPatient('${p.id}')"><i class="bi bi-eye"></i></button>
+        <button class="btn btn-xs btn-outline-danger" title="Alert provider"
+                onclick="openMsgModal('${p.id}','${p.name}','${p.provider.name}','${p.provider.specialty}',${p.risk_score},'${(p.conditions||[]).join(", ")}')">
+          <i class="bi bi-send"></i>
+        </button>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+/* ── Patient Detail Modal ─────────────────────────────────────────────────── */
+async function viewPatient(pid) {
+  document.getElementById("patient-modal-body").innerHTML =
+    '<div class="text-center py-4"><div class="spinner-border text-primary"></div></div>';
+  const modal = new bootstrap.Modal(document.getElementById("patientModal"));
+  modal.show();
+
+  const p = await fetchJSON(`/api/patient/${pid}`);
+  const lvl = p.risk_level;
+  const cls = lvl === "HIGH" ? "danger" : lvl === "MODERATE" ? "warning" : "success";
+
+  document.getElementById("modal-alert-btn").onclick = () => {
+    modal.hide();
+    openMsgModal(p.id, p.name, p.provider.name, p.provider.specialty,
+                 p.risk_score, (p.conditions||[]).join(", "));
+  };
+
+  document.getElementById("patient-modal-body").innerHTML = `
+    <div class="row g-4">
+
+      <!-- Left: Patient info -->
+      <div class="col-md-5">
+        <div class="patient-detail-card">
+          <div class="text-center mb-3">
+            <div class="patient-avatar-xl mx-auto mb-2" style="background:${p.risk_color}">${p.name[0]}</div>
+            <h5 class="mb-0">${p.name}</h5>
+            <div class="text-muted small">${p.id} · ${p.gender} · Age ${p.age}</div>
+          </div>
+          <hr />
+          <div class="info-row"><span>Ward</span><strong>${p.ward}</strong></div>
+          <div class="info-row"><span>Admitted</span><strong>${p.admission_date}</strong></div>
+          <div class="info-row"><span>Provider</span><strong>${p.provider.name}</strong></div>
+          <div class="info-row"><span>Specialty</span><strong>${p.provider.specialty}</strong></div>
+          <hr />
+          <div class="text-center">
+            <div class="risk-score-big text-${cls}">${p.risk_score}<span class="fs-5">%</span></div>
+            <div class="badge bg-${cls} px-3 py-1">${lvl} RISK</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Clinical data -->
+      <div class="col-md-7">
+        <div class="mb-3">
+          <div class="section-label">Clinical Note</div>
+          <div class="clinical-note-box">${p.clinical_note}</div>
+        </div>
+        <div class="row g-3 mb-3">
+          <div class="col-6">
+            <div class="section-label">Conditions Detected</div>
+            <div>${(p.conditions||[]).map(c=>`<div class="badge-condition d-inline-block mb-1">${c}</div>`).join(" ") || '<span class="text-muted">None</span>'}</div>
+          </div>
+          <div class="col-6">
+            <div class="section-label">Recommended Treatments</div>
+            <div class="small text-muted">${(p.treatments||[]).join(", ") || '—'}</div>
+          </div>
+        </div>
+        <div class="section-label">Risk Trend (30 Days)</div>
+        <div style="height:140px"><canvas id="patientTrendChart"></canvas></div>
+      </div>
+
+    </div>
+  `;
+
+  // Mini trend chart
+  if (p.trend && p.trend.length) {
+    new Chart(document.getElementById("patientTrendChart"), {
+      type: "line",
+      data: {
+        labels: p.trend.map(t => {
+          const d = new Date(t.date);
+          return d.toLocaleDateString("en-US", { month:"short", day:"numeric" });
+        }),
+        datasets: [{
+          label: "Risk %",
+          data: p.trend.map(t => t.score),
+          borderColor: p.risk_color,
+          backgroundColor: p.risk_color + "22",
+          tension: .4, fill: true, pointRadius: 2,
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { maxTicksLimit: 6, font: { size: 10 }, color: "#adb5bd" }, grid: { color: "rgba(255,255,255,.05)" } },
+          y: { min: 0, max: 100, ticks: { color: "#adb5bd", font: { size: 10 } }, grid: { color: "rgba(255,255,255,.05)" } }
+        }
+      }
+    });
+  }
+}
+
+/* ── Message Modal ─────────────────────────────────────────────────────────── */
+function openMsgModal(id, name, provider, specialty, score, conditions) {
+  _modalPatientId = id;
+  document.getElementById("modal-patient-info").innerHTML = `
+    <div class="d-flex gap-3 align-items-center">
+      <div class="patient-avatar-lg">${name[0]}</div>
+      <div>
+        <div class="fw-700 fs-5">${name}</div>
+        <div class="text-muted small">${conditions}</div>
+        <span class="risk-badge risk-badge--high">HIGH RISK · ${score}%</span>
+      </div>
+    </div>
+    <hr class="my-2" />
+    <div class="text-muted small">
+      <i class="bi bi-person-badge me-1"></i><strong>Provider:</strong> ${provider} — ${specialty}
+    </div>`;
+  document.getElementById("modal-msg-text").value =
+    `URGENT — Patient ${name} has a 30-day readmission risk score of ${score}%.\n\n`+
+    `Conditions: ${conditions || "See clinical notes."}\n\n`+
+    `Immediate clinical review is recommended. Please update the care plan accordingly.\n\n— MedRisk AI Alert System`;
+  new bootstrap.Modal(document.getElementById("msgModal")).show();
+}
+
+async function sendProviderMessage() {
+  const text = document.getElementById("modal-msg-text").value.trim();
+  if (!text) return showToast("Please enter a message.", "warning");
+  const btn = document.getElementById("modal-send-btn");
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Sending…';
+  const res = await fetchJSON("/api/send-message", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patient_id: _modalPatientId, message: text }),
+  });
+  btn.disabled = false;
+  btn.innerHTML = '<i class="bi bi-send me-1"></i>Send Alert';
+  bootstrap.Modal.getInstance(document.getElementById("msgModal")).hide();
+  showToast(res.message || "Alert sent!", "success");
+}
+</script>
+{% endblock %}

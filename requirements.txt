@@ -1,0 +1,4 @@
+# MedRisk AI Dashboard — CS 670 Final Project
+# Install with: python -m pip install -r requirements.txt
+
+flask>=3.0.0

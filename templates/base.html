@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}MedRisk AI{% endblock %} — MedRisk AI Dashboard</title>
+
+  <!-- Bootstrap 5 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" />
+  <!-- Bootstrap Icons -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Custom CSS -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+
+<body>
+
+<!-- ── Sidebar ──────────────────────────────────────────────────────────── -->
+<div id="sidebar" class="sidebar d-flex flex-column">
+
+  <!-- Logo -->
+  <div class="sidebar-brand">
+    <div class="brand-icon">
+      <i class="bi bi-heart-pulse-fill"></i>
+    </div>
+    <div class="brand-text">
+      <span class="brand-name">MedRisk AI</span>
+      <span class="brand-sub">CS 670 Final Project</span>
+    </div>
+  </div>
+
+  <!-- Navigation -->
+  <nav class="sidebar-nav flex-grow-1">
+    <div class="nav-section-label">MAIN MENU</div>
+    <a href="{{ url_for('dashboard') }}"
+       class="nav-item {% if request.endpoint == 'dashboard' %}active{% endif %}">
+      <i class="bi bi-grid-1x2-fill"></i>
+      <span>Dashboard</span>
+    </a>
+    <a href="{{ url_for('patients_page') }}"
+       class="nav-item {% if request.endpoint == 'patients_page' %}active{% endif %}">
+      <i class="bi bi-people-fill"></i>
+      <span>Patients</span>
+    </a>
+    <a href="{{ url_for('alerts_page') }}"
+       class="nav-item {% if request.endpoint == 'alerts_page' %}active{% endif %}" id="nav-alerts">
+      <i class="bi bi-bell-fill"></i>
+      <span>Alerts</span>
+      <span class="badge-pill" id="sidebar-alert-badge">0</span>
+    </a>
+    <a href="{{ url_for('analyze_page') }}"
+       class="nav-item {% if request.endpoint == 'analyze_page' %}active{% endif %}">
+      <i class="bi bi-cpu-fill"></i>
+      <span>Analyze</span>
+    </a>
+  </nav>
+
+  <!-- Footer info -->
+  <div class="sidebar-footer">
+    <div class="d-flex align-items-center gap-2">
+      <div class="avatar">A</div>
+      <div>
+        <div class="fw-600 small">Admin User</div>
+        <div class="text-muted" style="font-size:.7rem">Chief Physician</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Main wrapper ──────────────────────────────────────────────────────── -->
+<div id="main-wrapper">
+
+  <!-- Top bar -->
+  <header class="topbar d-flex align-items-center justify-content-between">
+    <div class="d-flex align-items-center gap-3">
+      <button class="btn-sidebar-toggle" id="sidebarToggle" aria-label="Toggle sidebar">
+        <i class="bi bi-list fs-5"></i>
+      </button>
+      <div>
+        <h1 class="page-title mb-0">{% block page_title %}Dashboard{% endblock %}</h1>
+        <span class="page-breadcrumb">{% block breadcrumb %}Overview{% endblock %}</span>
+      </div>
+    </div>
+
+    <div class="d-flex align-items-center gap-3">
+      <!-- Date / time -->
+      <div class="topbar-datetime d-none d-md-block">
+        <span id="live-clock"></span>
+      </div>
+
+      <!-- Alert bell -->
+      <a href="{{ url_for('alerts_page') }}" class="topbar-btn position-relative" title="Active Alerts">
+        <i class="bi bi-bell-fill fs-5"></i>
+        <span class="topbar-badge" id="topbar-alert-badge">0</span>
+      </a>
+
+      <!-- Messages -->
+      <a href="{{ url_for('alerts_page') }}" class="topbar-btn" title="Messages">
+        <i class="bi bi-envelope-fill fs-5"></i>
+      </a>
+    </div>
+  </header>
+
+  <!-- Page content -->
+  <main class="page-content">
+    {% block content %}{% endblock %}
+  </main>
+
+  <!-- Footer -->
+  <footer class="page-footer text-muted small">
+    MedRisk AI Dashboard &nbsp;|&nbsp; CS 670 Final Project &nbsp;|&nbsp;
+    Powered by CRF NER + Logistic Regression Risk Model
+  </footer>
+</div>
+
+<!-- ── Toast container ───────────────────────────────────────────────────── -->
+<div class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index:9999">
+  <div id="app-toast" class="toast align-items-center text-white border-0" role="alert">
+    <div class="d-flex">
+      <div class="toast-body" id="app-toast-body">Notification</div>
+      <button type="button" class="btn-close btn-close-white me-2 m-auto"
+              data-bs-dismiss="toast"></button>
+    </div>
+  </div>
+</div>
+
+<!-- Scripts -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block extra_scripts %}{% endblock %}
+
+</body>
+</html>
