@@ -297,7 +297,7 @@ WARDS = ["Cardiology Ward", "Oncology Ward", "ICU", "General Medicine",
          "Pulmonology Ward", "Neurology Ward", "Nephrology Ward", "ED"]
 
 
-def _risk_trend(current_score: int, days: int = 30, seed: int = 0) -> list:
+def risk_trend(current_score: int, days: int = 30, seed: int = 0) -> list:
     """Generate a daily risk-score trend ending at current_score."""
     rng   = random.Random(seed)
     trend = []
@@ -342,7 +342,7 @@ def generate_patients(n: int = 50) -> list:
             "provider":         rng2.choice(PROVIDERS),
             "alert_active":     alert_active,
             "alert_dismissed":  False,
-            "trend":            _risk_trend(res["risk_score"], days=30, seed=seed),
+            "trend":            risk_trend(res["risk_score"], days=30, seed=seed),
         })
 
     return patients

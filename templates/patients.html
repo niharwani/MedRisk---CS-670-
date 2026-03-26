@@ -38,9 +38,12 @@
         </div>
       </div>
 
-      <!-- Count -->
-      <div class="col-12 col-md-3 text-md-end">
+      <!-- Count + Upload -->
+      <div class="col-12 col-md-3 text-md-end d-flex align-items-center justify-content-md-end gap-3">
         <span class="text-muted small">Showing <strong id="patient-count">–</strong> patients</span>
+        <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#uploadModal">
+          <i class="bi bi-upload me-1"></i>Upload CSV
+        </button>
       </div>
 
     </div>
@@ -110,6 +113,52 @@
         <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
         <button class="btn btn-primary" id="modal-send-btn" onclick="sendProviderMessage()">
           <i class="bi bi-send me-1"></i>Send Alert
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Upload CSV Modal ───────────────────────────────────────────────────── -->
+<div class="modal fade" id="uploadModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content modal-glass">
+      <div class="modal-header border-0">
+        <h5 class="modal-title"><i class="bi bi-upload text-primary me-2"></i>Upload Patient Data</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+
+        <!-- Format hint -->
+        <div class="alert alert-info py-2 small mb-3">
+          <i class="bi bi-info-circle me-1"></i>
+          Upload a <strong>.csv</strong> file with columns:
+          <code>name, age, gender, ward, admission_date, clinical_note</code>.
+          The NLP pipeline will auto-score each patient.
+          <a href="/api/template.csv" class="alert-link ms-1">Download sample template</a>
+        </div>
+
+        <!-- Drop zone -->
+        <div id="drop-zone" class="border border-2 border-dashed rounded-3 text-center p-4 mb-3"
+             style="cursor:pointer;border-color:rgba(255,255,255,.2)!important"
+             onclick="document.getElementById('csv-file-input').click()"
+             ondragover="event.preventDefault();this.classList.add('border-primary')"
+             ondragleave="this.classList.remove('border-primary')"
+             ondrop="handleDrop(event)">
+          <i class="bi bi-file-earmark-spreadsheet fs-1 text-muted"></i>
+          <div class="mt-2 text-muted small">Drag &amp; drop a CSV here, or <span class="text-primary">click to browse</span></div>
+          <div id="file-name-display" class="mt-1 fw-600 small text-success"></div>
+        </div>
+        <input type="file" id="csv-file-input" accept=".csv" class="d-none" onchange="onFileSelected(this)" />
+
+        <!-- Result area -->
+        <div id="upload-result" class="d-none"></div>
+
+      </div>
+      <div class="modal-footer border-0">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-primary" id="upload-btn" onclick="uploadCSV()" disabled>
+          <i class="bi bi-cloud-upload me-1"></i>Upload &amp; Analyse
         </button>
       </div>
     </div>
@@ -342,6 +391,76 @@ async function sendProviderMessage() {
   btn.innerHTML = '<i class="bi bi-send me-1"></i>Send Alert';
   bootstrap.Modal.getInstance(document.getElementById("msgModal")).hide();
   showToast(res.message || "Alert sent!", "success");
+}
+
+/* ── CSV Upload ──────────────────────────────────────────────────────────── */
+let _uploadFile = null;
+
+function onFileSelected(input) {
+  if (input.files[0]) setUploadFile(input.files[0]);
+}
+
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById("drop-zone").classList.remove("border-primary");
+  const file = e.dataTransfer.files[0];
+  if (file) setUploadFile(file);
+}
+
+function setUploadFile(file) {
+  _uploadFile = file;
+  document.getElementById("file-name-display").textContent = file.name;
+  document.getElementById("upload-btn").disabled = false;
+  document.getElementById("upload-result").className = "d-none";
+}
+
+async function uploadCSV() {
+  if (!_uploadFile) return;
+  const btn = document.getElementById("upload-btn");
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Analysing…';
+
+  const form = new FormData();
+  form.append("file", _uploadFile);
+
+  let res;
+  try {
+    const resp = await fetch("/api/upload-patients", { method: "POST", body: form });
+    res = await resp.json();
+  } catch {
+    res = { success: false, error: "Network error — please try again." };
+  }
+
+  btn.disabled = false;
+  btn.innerHTML = '<i class="bi bi-cloud-upload me-1"></i>Upload &amp; Analyse';
+
+  const div = document.getElementById("upload-result");
+  div.className = "";
+  if (!res.success) {
+    div.innerHTML = `<div class="alert alert-danger py-2 small"><i class="bi bi-x-circle me-1"></i>${res.error}</div>`;
+    return;
+  }
+
+  const errHtml = res.errors.length
+    ? `<ul class="mb-0 mt-1">${res.errors.map(e => `<li>${e}</li>`).join("")}</ul>`
+    : "";
+
+  div.innerHTML = `
+    <div class="alert alert-success py-2 small">
+      <i class="bi bi-check-circle me-1"></i>
+      <strong>${res.added} patient${res.added !== 1 ? "s" : ""} added</strong>
+      (total: ${res.total_patients}).
+      ${res.added ? `IDs: ${res.new_ids.join(", ")}` : ""}
+    </div>
+    ${res.errors.length ? `<div class="alert alert-warning py-2 small"><strong>Skipped rows:</strong>${errHtml}</div>` : ""}
+  `;
+
+  if (res.added > 0) {
+    // Refresh patient list in background
+    ALL_PATIENTS = await fetchJSON("/api/patients");
+    renderPatients();
+    showToast(`${res.added} new patient${res.added !== 1 ? "s" : ""} added!`, "success");
+  }
 }
 </script>
 {% endblock %}

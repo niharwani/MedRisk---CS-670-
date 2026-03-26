@@ -23,9 +23,12 @@ Routes
 ─────────────────────────────────────────────────────────────────────────────
 """
 
-from flask import Flask, render_template, jsonify, request
+from flask import Flask, render_template, jsonify, request, Response
 from datetime import datetime
 import json
+import csv
+import io
+import random
 
 from clinical_logic import (
     clinical_pipeline,
@@ -33,6 +36,8 @@ from clinical_logic import (
     population_trends,
     get_risk_level,
     HIGH_RISK_KEYWORDS,
+    PROVIDERS,
+    risk_trend,
 )
 
 # ── App setup ─────────────────────────────────────────────────────────────────
@@ -198,6 +203,105 @@ def api_dismiss_alert(pid: str):
 @app.route("/api/messages")
 def api_messages():
     return jsonify(list(reversed(MESSAGES_LOG)))     # newest first
+
+
+@app.route("/api/upload-patients", methods=["POST"])
+def api_upload_patients():
+    """Upload a CSV file to bulk-add patients. Each row is run through the NLP pipeline."""
+    if "file" not in request.files:
+        return jsonify({"success": False, "error": "No file attached"}), 400
+
+    f = request.files["file"]
+    if not f.filename.lower().endswith(".csv"):
+        return jsonify({"success": False, "error": "Please upload a .csv file"}), 400
+
+    try:
+        stream = io.StringIO(f.stream.read().decode("utf-8"), newline=None)
+    except UnicodeDecodeError:
+        return jsonify({"success": False, "error": "File encoding must be UTF-8"}), 400
+
+    reader = csv.DictReader(stream)
+    REQUIRED = {"name", "age", "gender", "ward", "clinical_note"}
+
+    added, errors = [], []
+    next_id = max((int(p["id"][1:]) for p in PATIENTS), default=0) + 1
+
+    for i, row in enumerate(reader, 1):
+        row = {k.strip().lower(): (v or "").strip() for k, v in row.items()}
+        missing = REQUIRED - set(row.keys())
+        if missing:
+            errors.append(f"Row {i}: missing columns: {', '.join(sorted(missing))}")
+            continue
+        if not row["name"]:
+            errors.append(f"Row {i}: name is empty")
+            continue
+        if not row["clinical_note"]:
+            errors.append(f"Row {i}: clinical_note is empty")
+            continue
+        try:
+            age = int(row["age"])
+        except ValueError:
+            errors.append(f"Row {i}: age must be a number (got '{row['age']}')")
+            continue
+
+        seed  = next_id * 137
+        res   = clinical_pipeline(row["clinical_note"], seed=seed)
+        rng   = random.Random(seed)
+
+        admission = row.get("admission_date") or datetime.now().strftime("%Y-%m-%d")
+        gender    = row["gender"].upper()[0] if row.get("gender") else "U"
+
+        patient = {
+            "id":              f"P{next_id:04d}",
+            "name":            row["name"],
+            "age":             age,
+            "gender":          gender,
+            "ward":            row["ward"],
+            "admission_date":  admission,
+            "clinical_note":   row["clinical_note"],
+            "conditions":      res["conditions"],
+            "treatments":      res["treatments"],
+            "risk_score":      res["risk_score"],
+            "risk_level":      res["risk_level"],
+            "risk_color":      res["risk_color"],
+            "summary":         res["summary"],
+            "provider":        rng.choice(PROVIDERS),
+            "alert_active":    res["risk_level"] == "HIGH",
+            "alert_dismissed": False,
+            "trend":           risk_trend(res["risk_score"], days=30, seed=seed),
+        }
+        PATIENTS.append(patient)
+        added.append(f"P{next_id:04d}")
+        next_id += 1
+
+    return jsonify({
+        "success": True,
+        "added":          len(added),
+        "errors":         errors,
+        "new_ids":        added,
+        "total_patients": len(PATIENTS),
+    })
+
+
+@app.route("/api/template.csv")
+def api_template_csv():
+    """Return a sample CSV template for patient upload."""
+    template = (
+        "name,age,gender,ward,admission_date,clinical_note\n"
+        "John Smith,65,M,ICU,2024-03-15,"
+        "Patient with severe sepsis secondary to pneumonia on vasopressors and broad-spectrum antibiotics.\n"
+        "Maria Garcia,45,F,Oncology Ward,2024-03-10,"
+        "Patient with metastatic breast cancer on chemotherapy presenting with fever and fatigue.\n"
+        "Robert Lee,72,M,Cardiology Ward,2024-03-12,"
+        "Elderly patient with acute heart failure exacerbation non-compliant with diuretics.\n"
+        "Aisha Khan,38,F,General Medicine,2024-03-18,"
+        "Patient with type 2 diabetes and chronic hypertension on insulin and ACE inhibitor.\n"
+    )
+    return Response(
+        template,
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=patient_template.csv"},
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
