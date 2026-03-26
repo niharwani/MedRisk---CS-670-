@@ -44,6 +44,15 @@ A full-stack clinical decision-support web application that tracks patient risk 
 - Risk gauge with score breakdown
 - Session analysis history table
 
+### CSV Patient Upload
+- Upload a `.csv` file to bulk-add real or custom patients
+- Required columns: `name, age, gender, ward, admission_date, clinical_note`
+- Each row is automatically run through the full NLP pipeline on upload
+- Conditions, treatments, risk score, and alerts are generated instantly
+- Download a ready-to-fill **sample template** directly from the UI
+- Drag-and-drop file zone with inline success / error feedback
+- Patient table refreshes live after upload
+
 ---
 
 ## ML / NLP Pipeline (from Jupyter Notebook)
@@ -114,7 +123,7 @@ Based on the [Identifying Entities in Healthcare Data](https://www.kaggle.com/co
 CS 670/
 ├── Jupyter File.ipynb       ← Original NLP model notebook
 ├── clinical_logic.py        ← Core ML/NLP logic (extracted from notebook)
-├── app.py                   ← Flask web server (9 API routes)
+├── app.py                   ← Flask web server (11 API routes)
 ├── requirements.txt         ← Python dependencies
 │
 ├── templates/
@@ -163,6 +172,8 @@ http://127.0.0.1:5000
 | `POST` | `/api/send-message` | Send provider alert `{ "patient_id", "message" }` |
 | `POST` | `/api/dismiss-alert/<id>` | Dismiss a patient alert |
 | `GET` | `/api/messages` | Full provider message log |
+| `POST` | `/api/upload-patients` | Bulk-add patients from a CSV file |
+| `GET` | `/api/template.csv` | Download the sample CSV upload template |
 
 ---
 
